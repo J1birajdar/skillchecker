@@ -14,7 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class AssessmentService {
@@ -61,9 +63,27 @@ public class AssessmentService {
         assessment.setVerdict("PENDING");
         assessment.setOverallScore(0);
 
-        int idx = 0;
+        Map<Long, Long> assignmentCounts = new HashMap<>();
+        for (Object[] row : taskRepository.countAssignmentsByProblemForRecruiter(recruiter.getId())) {
+            assignmentCounts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+        }
+
+        Map<String, Long> lastByLanguage = new HashMap<>();
+        for (Object[] row : taskRepository.findRecentProblemIdsByLanguageForRecruiter(recruiter.getId())) {
+            lastByLanguage.putIfAbsent((String) row[0], ((Number) row[1]).longValue());
+        }
+
         for (String lang : langs) {
-            CodingProblem problem = problemService.pickProblemForLanguage(recruiter, lang, idx++);
+            String normalizedLang = problemService.normalizeLanguage(lang);
+            CodingProblem problem = problemService.pickProblemForLanguage(
+                    recruiter,
+                    normalizedLang,
+                    assignmentCounts,
+                    lastByLanguage.get(normalizedLang)
+            );
+            assignmentCounts.merge(problem.getId(), 1L, Long::sum);
+            lastByLanguage.put(normalizedLang, problem.getId());
+
             AssessmentTask task = new AssessmentTask();
             task.setProblem(problem);
             task.setLanguage(problem.getLanguage());

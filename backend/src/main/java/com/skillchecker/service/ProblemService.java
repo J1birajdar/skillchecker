@@ -11,14 +11,15 @@ import com.skillchecker.repository.CodingProblemRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.Set;
+import java.security.SecureRandom;
+import java.util.*;
 
 @Service
 public class ProblemService {
 
     private static final Set<String> SUPPORTED_LANGUAGES = Set.of("Java", "Python", "JavaScript", "SQL");
     private final CodingProblemRepository problemRepository;
+    private final SecureRandom random = new SecureRandom();
 
     public ProblemService(CodingProblemRepository problemRepository) {
         this.problemRepository = problemRepository;
@@ -69,13 +70,42 @@ public class ProblemService {
         problemRepository.delete(problem);
     }
 
-    public CodingProblem pickProblemForLanguage(Recruiter recruiter, String rawLanguage, int offset) {
+    public CodingProblem pickProblemForLanguage(
+            Recruiter recruiter,
+            String rawLanguage,
+            Map<Long, Long> assignmentCounts,
+            Long lastAssignedProblemId
+    ) {
         String lang = normalizeLanguage(rawLanguage);
         List<CodingProblem> pool = problemRepository.findByLanguageForRecruiter(lang, recruiter.getId());
         if (pool.isEmpty()) {
             throw new BadRequestException("No coding problems configured for language: " + lang);
         }
-        return pool.get(Math.abs(offset) % pool.size());
+        if (pool.size() == 1) {
+            return pool.get(0);
+        }
+
+        // Prefer problems assigned fewest times so every employee gets a distinct challenge
+        long minCount = pool.stream()
+                .mapToLong(p -> assignmentCounts.getOrDefault(p.getId(), 0L))
+                .min()
+                .orElse(0L);
+
+        List<CodingProblem> candidates = pool.stream()
+                .filter(p -> assignmentCounts.getOrDefault(p.getId(), 0L) == minCount)
+                .toList();
+
+        // Also avoid repeating the immediately preceding employee's problem when alternatives exist
+        if (lastAssignedProblemId != null) {
+            List<CodingProblem> nonRepeated = candidates.stream()
+                    .filter(p -> !p.getId().equals(lastAssignedProblemId))
+                    .toList();
+            if (!nonRepeated.isEmpty()) {
+                candidates = nonRepeated;
+            }
+        }
+
+        return candidates.get(random.nextInt(candidates.size()));
     }
 
     public String normalizeLanguage(String raw) {
