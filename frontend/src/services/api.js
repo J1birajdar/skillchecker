@@ -1,4 +1,5 @@
 const TOKEN_KEY = 'skillchecker_token';
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '');
 
 export function getStoredToken() {
   return localStorage.getItem(TOKEN_KEY);
@@ -17,7 +18,7 @@ async function request(path, options = {}) {
     ...options.headers,
   };
 
-  const res = await fetch(`/api${path}`, { ...options, headers });
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   if (res.status === 204) return null;
 
   const contentType = res.headers.get('content-type') || '';
